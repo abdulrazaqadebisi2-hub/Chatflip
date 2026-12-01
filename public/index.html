@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chatflip by Adegram Studio</title>
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<style>
+:root{--bg:#0b141a;--side:#111b21;--head:#202c33;--bubble-me:#005c4b;--bubble:#202c33;--text:#fff}
+body.light{--bg:#efeae2;--side:#fff;--head:#f0f2f5;--bubble-me:#d9fdd3;--bubble:#fff;--text:#111}
+*{box-sizing:border-box;margin:0;font-family:Arial} body{display:flex;height:100vh;background:var(--bg);color:var(--text)}
+.sidebar{width:35%;background:var(--side);display:flex;flex-direction:column;border-right:1px solid #222d34}
+.header{padding:12px;background:var(--head);display:flex;justify-content:space-between;align-items:center}
+.header b{color:#25D366;font-size:20px}
+.tabs{display:flex} .tabs button{flex:1;padding:12px;border:none;background:transparent;color:var(--text);cursor:pointer;font-weight:bold} .tabs button.active{border-bottom:3px solid #25D366;color:#25D366}
+.search{padding:10px}.search input{width:100%;padding:10px;border-radius:8px;border:none;background:var(--head);color:var(--text);outline:none}
+.list{overflow-y:auto;flex:1}
+.chat-item{display:flex;gap:12px;padding:12px;cursor:pointer;border-bottom:1px solid #222d34;align-items:center}
+.chat-item:hover{background:var(--head)} .avatar{width:48px;height:48px;border-radius:50%;background:#25D366;display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0}
+.main{flex:1;display:flex;flex-direction:column;background:var(--bg)}
+.chat-header{padding:10px 15px;background:var(--head);display:flex;gap:8px;align-items:center}
+.messages{flex:1;padding:18px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.msg{max-width:78%;padding:9px 12px;border-radius:12px;font-size:15px;word-break:break-word} .me{align-self:flex-end;background:var(--bubble-me)} .them{align-self:flex-start;background:var(--bubble)} .ai{background:#1a3a32;border:1px solid #25D366;color:#fff}
+.msg img{max-width:100%;border-radius:8px;margin-top:5px} .msg audio,.msg video{width:100%;margin-top:5px} .time{font-size:10px;opacity:.7;text-align:right;margin-top:4px}
+.typing{font-size:12px;color:#25D366;padding:0 18px;display:none}
+.input-area{display:flex;gap:6px;padding:10px;background:var(--head);align-items:center;flex-wrap:wrap}
+.input-area input[type=text]{flex:1;min-width:120px;padding:12px;border-radius:25px;border:none;background:var(--side);color:var(--text);outline:none}
+.btn{width:42px;height:42px;border:none;border-radius:50%;background:#00a884;color:#fff;font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.tick-grey{color:#8696a0} .tick-blue{color:#53bdeb}
+.status-view{padding:0;display:none;overflow-y:auto;flex:1} .status-card{display:flex;gap:12px;padding:12px;background:var(--head);border-radius:12px;margin:10px;cursor:pointer}
+.about{font-size:11px;opacity:.6;text-align:center;padding:8px}
+@media(max-width:700px){.sidebar{width:100%} .sidebar.hide{display:none} .main{width:100%}}
+</style>
+</head>
+<body id="body">
+<div class="sidebar" id="sidebar">
+  <div class="header"><b>Chatflip</b><div style="display:flex;gap:5px"><button class="btn" onclick="toggleTheme()" style="width:32px;height:32px">🌙</button><button class="btn" onclick="showAbout()" style="width:32px;height:32px">ℹ️</button><button class="btn" onclick="newGroup()" style="width:32px;height:32px">👥</button></div></div>
+  <div class="tabs"><button id="tabChat" class="active" onclick="showTab('chat')">Chats</button><button id="tabStatus" onclick="showTab('status')">Status</button><button onclick="showTab('ai')">Adegram AI</button></div>
+  <div class="search"><input id="searchInput" placeholder="Search chats..." oninput="searchChats()"></div>
+  <div class="list" id="chatList"></div>
+  <div class="status-view" id="statusView">
+    <div style="padding:12px;background:var(--head);border-radius:12px;margin:10px">
+      <div style="display:flex;gap:12px;align-items:center"><div class="avatar">✦</div><div style="flex:1"><b>My Status</b><div style="font-size:12px">Tap + to add</div></div><button class="btn" onclick="document.getElementById('statusFile').click()">+</button></div>
+      <input type="file" id="statusFile" accept="image/*,video/*" hidden onchange="postStatus(event)">
+      <input type="text" id="statusText" placeholder="Or type text status..." style="width:100%;padding:10px;margin-top:10px;border-radius:8px;border:none;background:var(--side);color:var(--text)">
+      <button onclick="postTextStatus()" style="width:100%;padding:10px;margin-top:8px;background:#00a884;color:#fff;border:none;border-radius:8px;font-weight:bold">Post Text Status</button>
+    </div>
+    <div style="padding:10px"><b>Recent Updates</b></div><div id="statusList"></div>
+  </div>
+  <div class="about">Built by Sulaiman Abdul Razaq Adebisi<br>Offa, Kwara State • CEO, Adegram Studio</div>
+</div>
+<div class="main">
+  <div class="chat-header"><button class="btn" onclick="backToList()" style="display:none" id="backBtn">←</button><div class="avatar" id="chatAvatar">🤖</div><div style="flex:1"><b id="chatName">Adegram AI</b><div id="chatStatus" style="font-size:12px;color:#25D366">● online</div></div><button class="btn" onclick="startCall('voice')">📞</button><button class="btn" onclick="startCall('video')">📹</button><button class="btn" onclick="toggleNotes()">📝</button><button class="btn" onclick="clearChat()">🗑️</button></div>
+  <div class="messages" id="messages"></div>
+  <div class="typing" id="typing">typing...</div>
+  <div class="input-area">
+    <label class="btn" style="background:#202c33">📎<input type="file" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.zip" hidden onchange="sendFile(event)"></label>
+    <label class="btn" style="background:#202c33">🖼️<input type="file" accept="image/*" hidden onchange="sendFile(event)"></label>
+    <label class="btn" style="background:#202c33">🎥<input type="file" accept="video/*" hidden onchange="sendFile(event)"></label>
+    <label class="btn" style="background:#202c33">🎵<input type="file" accept="audio/*" hidden onchange="sendFile(event)"></label>
+    <input type="text" id="msgInput" placeholder="Type a message">
+    <button class="btn" onclick="toggleVoice()">🎤</button><button class="btn" onclick="sendMsg()">➤</button>
+  </div>
+  <div id="voiceBox" style="display:none;padding:8px;background:#ff3b30;text-align:center">● Recording... <button onclick="stopVoice()" style="padding:6px 12px;border:none;border-radius:10px">Stop & Send</button></div>
+</div>
+<div id="callScreen" style="display:none;position:fixed;inset:0;background:#000;z-index:999;flex-direction:column;align-items:center;justify-content:center">
+  <video id="remoteVideo" autoplay playsinline style="width:100%;height:70%;background:#111;object-fit:cover"></video>
+  <video id="localVideo" autoplay muted playsinline style="width:120px;height:160px;position:absolute;top:20px;right:20px;border:2px solid #25D366;border-radius:12px;background:#222"></video>
+  <div style="color:#fff;margin:15px" id="callStatus">Calling...</div>
+  <div style="display:flex;gap:15px;padding:20px"><button class="btn" style="background:#555;width:55px;height:55px" onclick="toggleMute()">🎤</button><button class="btn" style="background:#555;width:55px;height:55px" onclick="toggleCamera()">📹</button><button class="btn" style="background:red;width:65px;height:65px;font-size:24px" onclick="endCall()">📞</button></div>
+  <audio id="remoteAudio" autoplay></audio>
+</div>
+<div id="notesPanel" style="display:none;position:fixed;right:0;top:0;width:320px;max-width:90vw;height:100vh;background:var(--side);z-index:998;padding:15px;overflow-y:auto;border-left:2px solid #25D366">
+  <h3>📝 Notes - <span id="notesRoomName"></span></h3>
+  <textarea id="noteInput" placeholder="Write note..." style="width:100%;height:80px;padding:10px;border-radius:10px;margin:10px 0;background:var(--head);color:var(--text);border:none"></textarea>
+  <button onclick="saveNote()" style="width:100%;padding:12px;background:#00a884;color:#fff;border:none;border-radius:10px;font-weight:bold">+ Save Note</button>
+  <button onclick="toggleNotes()" style="width:100%;padding:8px;background:#555;color:#fff;border:none;border-radius:10px;margin-top:8px">Close</button>
+  <div id="notesList" style="margin-top:15px"></div>
+</div>
+<div id="statusViewer" style="display:none;position:fixed;inset:0;background:#000;z-index:1000;flex-direction:column">
+  <div style="padding:12px;display:flex;gap:10px;align-items:center;color:#fff"><div class="avatar" id="statusViewerAvatar">A</div><div style="flex:1"><b id="statusViewerName"></b><div id="statusViewerTime" style="font-size:12px;opacity:.7"></div></div><span id="statusViews" style="font-size:12px">👁️ 0</span><button onclick="closeStatusViewer()" style="background:none;border:none;color:#fff;font-size:24px">✕</button></div>
+  <div style="display:flex;gap:4px;padding:0 10px" id="statusProgress"></div>
+  <div id="statusContent" style="flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden"></div>
+  <div style="display:flex;gap:10px;padding:12px"><button onclick="prevStatus()" style="flex:1;padding:12px;background:#222;color:#fff;border:none;border-radius:10px">◀ Prev</button><button onclick="replyStatus()" style="flex:1;padding:12px;background:#25D366;color:#fff;border:none;border-radius:10px">💬 Reply</button><button onclick="nextStatus()" style="flex:1;padding:12px;background:#222;color:#fff;border:none;border-radius:10px">Next ▶</button></div>
+</div>
+<div id="aboutModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:1001;align-items:center;justify-content:center">
+  <div style="background:var(--side);padding:25px;border-radius:15px;max-width:90vw;text-align:center">
+    <div style="font-size:50px">🤖</div><h2>Chatflip</h2><p style="margin:10px 0">Built by <b>Sulaiman Abdul Razaq Adebisi</b><br>From Offa, Kwara State, Nigeria<br>CEO & Founder, <b>Adegram Studio</b></p>
+    <p style="font-size:13px;opacity:.7">Chat + Adegram AI + Status + Calls + Notes</p>
+    <button onclick="closeAbout()" style="padding:10px 20px;background:#00a884;color:#fff;border:none;border-radius:10px;margin-top:10px">Close</button>
+  </div>
+</div>
+<script>
+const socket = io();
+let myName = prompt('Enter your Chatflip name:', 'Adebisi') || 'Guest'+Math.floor(Math.random()*100);
+let currentRoom = 'global';
+let chats = [
+ {name:'Adegram AI',msg:'Hello! I am Adegram AI, built by Sulaiman Abdul Razaq Adebisi from Offa, Kwara State. He is CEO of Adegram Studio. Ask me anything!',ai:true,avatar:'🤖',room:'ai'},
+ {name:'Global Chatflip Room',msg:'Everyone dey here!',ai:false,avatar:'🌍',room:'global',group:true},
+ {name:'Adebisi AI Group',msg:'Welcome to Chatflip by Adegram Studio!',ai:false,avatar:'👥',room:'adebisi-group',group:true},
+];
+let active=1, history=[], mediaRecorder, audioChunks=[];
+let savedMsgs = JSON.parse(localStorage.getItem('chatflip_msgs')||'{}');
+let allStatuses=[], currentStatusIndex=0, currentStatusUser='';
+let localStream, peerConnection, isMuted=false, isCamOff=false, currentCallType='voice';
+const ICE_SERVERS={iceServers:[{urls:'stun:stun.l.google.com:19302'}]};
+socket.emit('join',{username:myName,room:currentRoom});
+socket.emit('user_online',{username:myName});
+socket.on('online_users',users=>{ document.getElementById('chatStatus').innerText = `● ${users.length} online • You: ${myName}`; });
+socket.on('old_messages',msgs=>{ msgs.forEach(m=>addMsg(`${m.from}: ${m.text}`,'them',m.fileData||'')); });
+socket.on('receive_message',data=>{ if(data.room===currentRoom){ addMsg(`${data.from}: ${data.text}`,'them',data.fileData||''); saveMsg(`${data.from}: ${data.text}`,'them',data.fileData||''); socket.emit('message_seen',{id:data.id,room:currentRoom,viewer:myName}); } });
+socket.on('user_typing',d=>{ if(d.room===currentRoom){ document.getElementById('typing').style.display='block'; document.getElementById('typing').innerText=d.from+' is typing...'; }});
+socket.on('user_stop_typing',()=>{ document.getElementById('typing').style.display='none'; });
+socket.on('message_seen_update',()=>{ document.querySelectorAll('[data-tick]').forEach(t=>{t.innerText='✓✓';t.className='tick-blue';}); });
+socket.on('message_delivered_update',()=>{ document.querySelectorAll('[data-tick]').forEach(t=>{ if(t.innerText==='✓') t.innerText='✓✓'; }); });
+socket.on('user_joined',msg=>addMsg(msg,'them'));
+socket.on('presence_update', (map)=>{ let other=Object.keys(map).find(u=>u!==myName); if(other && !chats[active].ai){ document.getElementById('chatStatus').innerText = map[other]==='online' ? '● online' : 'Last seen '+map[other]; } });
+function renderList(filter=''){ document.getElementById('chatList').innerHTML = chats.filter(c=>c.name.toLowerCase().includes(filter.toLowerCase())).map((c,i)=>`<div class="chat-item" onclick="openChat(${chats.indexOf(c)})"><div class="avatar">${c.avatar}</div><div style="flex:1"><b>${c.name}</b><div style="font-size:13px;opacity:.7">${c.msg.slice(0,45)}</div></div></div>`).join(''); }
+function openChat(i){ active=i; currentRoom=chats[i].room; socket.emit('join',{username:myName,room:currentRoom}); document.getElementById('chatName').innerText=chats[i].name; document.getElementById('chatAvatar').innerText=chats[i].avatar; document.getElementById('messages').innerHTML=''; if(chats[i].ai) addMsg(chats[i].msg,'ai'); else addMsg(`You joined ${chats[i].name} as ${myName} — share link to friend to chat live!`,'them'); if(window.innerWidth<700) document.getElementById('sidebar').classList.add('hide'); }
+function saveMsg(text,cls,extra){ if(!savedMsgs[currentRoom]) savedMsgs[currentRoom]=[]; savedMsgs[currentRoom].push({text,cls,extra}); localStorage.setItem('chatflip_msgs',JSON.stringify(savedMsgs)); }
+function addMsg(text,cls,extra=''){ let d=document.createElement('div'); d.className='msg '+cls; let tick = cls==='me' ? ` <span class="tick-grey" data-tick>✓</span>` : ''; d.innerHTML=`${text}${extra}<div class="time">${new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})} ${tick}</div>`; document.getElementById('messages').appendChild(d); document.getElementById('messages').scrollTop=99999; if(cls==='me'){ setTimeout(()=>{let t=d.querySelector('[data-tick]'); if(t) t.innerText='✓✓';},800); } return d; }
+async function sendMsg(){ let input=document.getElementById('msgInput'); let text=input.value.trim(); if(!text) return; addMsg(text,'me'); saveMsg(text,'me'); input.value=''; socket.emit('stop_typing',{from:myName,room:currentRoom}); if(chats[active].ai){ document.getElementById('typing').style.display='block'; try{ let res=await fetch('/api/adebot',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text,history})}); let data=await res.json(); document.getElementById('typing').style.display='none'; addMsg(data.reply+`<div style="font-size:10px;opacity:.6">Model: ${data.model_used||'Groq'}</div>`,'ai'); saveMsg(data.reply,'ai'); history.push({role:'user',content:text},{role:'assistant',content:data.reply}); }catch{ document.getElementById('typing').style.display='none'; addMsg('Adegram failed. Check API key.','ai'); } } else { socket.emit('send_message',{from:myName,room:currentRoom,text,type:'text',time:Date.now()}); } }
+function sendFile(e){ let file=e.target.files[0]; if(!file) return; let reader=new FileReader(); reader.onload=()=>{ let extra='', label=''; if(file.type.startsWith('image/')){ extra=`<img src="${reader.result}">`; label='📷 Image'; } else if(file.type.startsWith('video/')){ extra=`<video controls src="${reader.result}"></video>`; label='🎥 Video'; } else if(file.type.startsWith('audio/')){ extra=`<audio controls src="${reader.result}"></audio>`; label='🎵 Audio'; } else { extra=`<div style="background:#2a3942;padding:12px;border-radius:10px">📄 <a href="${reader.result}" download="${file.name}" style="color:#25D366">${file.name}</a></div>`; label='📄 File'; } addMsg(label,'me',extra); saveMsg(label,'me',extra); if(!chats[active].ai) socket.emit('send_message',{from:myName,room:currentRoom,text:label,type:file.type,fileData:extra,fileName:file.name,time:Date.now()}); else addMsg('Adegram AI: I received your '+label,'ai'); }; reader.readAsDataURL(file); e.target.value=''; }
+async function toggleVoice(){ if(mediaRecorder){stopVoice();return;} try{ let stream=await navigator.mediaDevices.getUserMedia({audio:true}); mediaRecorder=new MediaRecorder(stream); audioChunks=[]; mediaRecorder.ondataavailable=e=>audioChunks.push(e.data); mediaRecorder.onstop=()=>{ let blob=new Blob(audioChunks,{type:'audio/webm'}); let url=URL.createObjectURL(blob); let extra=`<audio controls src="${url}"></audio>`; addMsg('🎤 Voice note','me',extra); saveMsg('🎤 Voice note','me',extra); socket.emit('send_message',{from:myName,room:currentRoom,text:'🎤 Voice note',type:'voice',fileData:extra}); }; mediaRecorder.start(); document.getElementById('voiceBox').style.display='block'; }catch{ alert('Allow mic'); } }
+function stopVoice(){ if(mediaRecorder){mediaRecorder.stop(); mediaRecorder=null; document.getElementById('voiceBox').style.display='none';} }
+function searchChats(){ renderList(document.getElementById('searchInput').value) }
+function showTab(t){ document.getElementById('chatList').style.display=t==='chat'?'block':'none'; document.getElementById('statusView').style.display=t==='status'?'block':'none'; document.getElementById('tabChat').classList.toggle('active',t==='chat'); document.getElementById('tabStatus').classList.toggle('active',t==='status'); if(t==='ai') openChat(0); if(t==='status') socket.emit('get_statuses'); }
+function newGroup(){ let name=prompt('Group name:'); if(name){ let room=name.toLowerCase().replace(/ /g,'-'); chats.push({name,msg:'Group created',ai:false,avatar:'👥',group:true,room}); renderList(); openChat(chats.length-1); } }
+function clearChat(){ document.getElementById('messages').innerHTML=''; }
+function toggleTheme(){ document.getElementById('body').classList.toggle('light'); }
+function backToList(){ document.getElementById('sidebar').classList.remove('hide'); }
+function showAbout(){ document.getElementById('aboutModal').style.display='flex'; }
+function closeAbout(){ document.getElementById('aboutModal').style.display='none'; }
+function postStatus(e){ let file=e.target.files[0]; if(!file) return; let reader=new FileReader(); reader.onload=()=>{ let type=file.type.startsWith('video/')?'video':'image'; socket.emit('post_status',{from:myName,type,fileData:reader.result,text:file.name}); alert('Status posted!'); }; reader.readAsDataURL(file); e.target.value=''; }
+function postTextStatus(){ let txt=document.getElementById('statusText').value.trim(); if(!txt) return; socket.emit('post_status',{from:myName,type:'text',text:txt}); document.getElementById('statusText').value=''; alert('Text status posted!'); }
+socket.emit('get_statuses');
+socket.on('status_updated',(list)=>{ allStatuses=list; let byUser={}; list.forEach(s=>{ if(!byUser[s.from]) byUser[s.from]=[]; byUser[s.from].push(s); }); document.getElementById('statusList').innerHTML = Object.keys(byUser).map(user=>{ let latest=byUser[user][byUser[user].length-1]; return `<div class="status-card" onclick="openStatusViewer('${user}')"><div class="avatar" style="border:3px solid #25D366">${user[0]}</div><div style="flex:1"><b>${user} ${user===myName?'(You)':''}</b><div style="font-size:12px">${new Date(latest.time).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})} • ${byUser[user].length} updates • 👁️ ${latest.views.length} views</div></div></div>`; }).join('') || '<div style="padding:15px;opacity:.6">No status yet.</div>'; });
+function openStatusViewer(user){ currentStatusUser=user; currentStatusIndex=0; showStatus(); }
+function showStatus(){ let us=allStatuses.filter(s=>s.from===currentStatusUser); if(!us.length) return; let s=us[currentStatusIndex]; document.getElementById('statusViewer').style.display='flex'; document.getElementById('statusViewerName').innerText=s.from; document.getElementById('statusViewerAvatar').innerText=s.from[0]; document.getElementById('statusViewerTime').innerText=new Date(s.time).toLocaleString()+` • ${s.views.length} views`; document.getElementById('statusViews').innerText=`👁️ ${s.views.join(', ')||'No views'}`; document.getElementById('statusProgress').innerHTML=us.map((_,i)=>`<div style="flex:1;height:4px;background:${i===currentStatusIndex?'#fff':'#555'};border-radius:2px"></div>`).join(''); let c=document.getElementById('statusContent'); if(s.type==='image') c.innerHTML=`<img src="${s.fileData}" style="max-width:100%;max-height:100%;border-radius:10px">`; else if(s.type==='video') c.innerHTML=`<video controls autoplay src="${s.fileData}" style="max-width:100%;max-height:100%"></video>`; else c.innerHTML=`<div style="background:#25D366;padding:30px;border-radius:15px;font-size:24px;font-weight:bold;color:#fff;text-align:center;max-width:85%">${s.text}</div>`; socket.emit('view_status',{id:s.id,viewer:myName}); clearTimeout(window.statusTimer); if(s.type!=='video') window.statusTimer=setTimeout(()=>nextStatus(),5000); }
+function nextStatus(){ let us=allStatuses.filter(s=>s.from===currentStatusUser); if(currentStatusIndex<us.length-1){currentStatusIndex++;showStatus();} else closeStatusViewer(); }
+function prevStatus(){ if(currentStatusIndex>0){currentStatusIndex--;showStatus();} }
+function closeStatusViewer(){ document.getElementById('statusViewer').style.display='none'; }
+function replyStatus(){ let txt=prompt('Reply to '+currentStatusUser+' status:'); if(txt){ closeStatusViewer(); document.getElementById('msgInput').value=`Replied to status: ${txt}`; sendMsg(); } }
+async function startCall(type){ currentCallType=type; document.getElementById('callScreen').style.display='flex'; document.getElementById('callStatus').innerText=type==='video'?'📹 Video Calling...':'📞 Voice Calling...'; document.getElementById('localVideo').style.display=type==='video'?'block':'none'; try{ localStream=await navigator.mediaDevices.getUserMedia({audio:true,video:type==='video'}); document.getElementById('localVideo').srcObject=localStream; socket.emit('call_user',{toRoom:currentRoom,from:myName,type}); createPeer(true); }catch{ alert('Allow camera/mic'); endCall(); } }
+function createPeer(isCaller){ peerConnection=new RTCPeerConnection(ICE_SERVERS); localStream.getTracks().forEach(t=>peerConnection.addTrack(t,localStream)); peerConnection.ontrack=(e)=>{ if(currentCallType==='video') document.getElementById('remoteVideo').srcObject=e.streams[0]; else document.getElementById('remoteAudio').srcObject=e.streams[0]; document.getElementById('callStatus').innerText='✅ Connected'; }; peerConnection.onicecandidate=(e)=>{ if(e.candidate) socket.emit('webrtc_ice',{toRoom:currentRoom,candidate:e.candidate}); }; if(isCaller){ peerConnection.createOffer().then(o=>{ peerConnection.setLocalDescription(o); socket.emit('webrtc_offer',{toRoom:currentRoom,offer:o}); }); } }
+function toggleMute(){ isMuted=!isMuted; localStream.getAudioTracks().forEach(t=>t.enabled=!isMuted); }
+function toggleCamera(){ isCamOff=!isCamOff; localStream.getVideoTracks().forEach(t=>t.enabled=!isCamOff); }
+function endCall(){ if(peerConnection) peerConnection.close(); if(localStream) localStream.getTracks().forEach(t=>t.stop()); document.getElementById('callScreen').style.display='none'; socket.emit('end_call',{toRoom:currentRoom,from:myName}); addMsg('📞 Call ended','them'); }
+socket.on('incoming_call',(data)=>{ if(confirm(`📞 ${data.from} is calling you - ${data.type} call. Accept?`)){ currentCallType=data.type; document.getElementById('callScreen').style.display='flex'; document.getElementById('callStatus').innerText='Connecting...'; navigator.mediaDevices.getUserMedia({audio:true,video:data.type==='video'}).then(stream=>{ localStream=stream; document.getElementById('localVideo').srcObject=stream; createPeer(false); socket.emit('accept_call',{toRoom:currentRoom,from:myName}); }); } else socket.emit('reject_call',{toRoom:currentRoom,from:myName}); });
+socket.on('webrtc_offer',async(data)=>{ if(!peerConnection) createPeer(false); await peerConnection.setRemoteDescription(new RTCSessionDescription(data.offer)); let ans=await peerConnection.createAnswer(); await peerConnection.setLocalDescription(ans); socket.emit('webrtc_answer',{toRoom:currentRoom,answer:ans}); });
+socket.on('webrtc_answer',async(data)=>{ await peerConnection.setRemoteDescription(new RTCSessionDescription(data.answer)); });
+socket.on('webrtc_ice',async(data)=>{ try{ await peerConnection.addIceCandidate(new RTCIceCandidate(data.candidate)); }catch{} });
+socket.on('call_ended',()=>{ if(peerConnection) peerConnection.close(); if(localStream) localStream.getTracks().forEach(t=>t.stop()); document.getElementById('callScreen').style.display='none'; addMsg('📞 Call ended by other person','them'); });
+socket.on('call_rejected',()=>{ alert('Call rejected'); endCall(); });
+function toggleNotes(){ let p=document.getElementById('notesPanel'); p.style.display=p.style.display==='none'?'block':'none'; document.getElementById('notesRoomName').innerText=chats[active].name; socket.emit('get_notes',currentRoom); }
+function saveNote(){ let txt=document.getElementById('noteInput').value.trim(); if(!txt) return; socket.emit('save_note',{room:currentRoom,from:myName,text:txt,time:new Date().toLocaleString()}); document.getElementById('noteInput').value=''; }
+socket.on('new_note',(n)=>renderNote(n));
+socket.on('all_notes',(notes)=>{ document.getElementById('notesList').innerHTML=''; notes.forEach(renderNote); });
+function renderNote(n){ let div=document.createElement('div'); div.style.cssText='background:var(--head);padding:12px;border-radius:10px;margin-bottom:10px;border-left:3px solid #25D366'; div.innerHTML=`<b>📝 ${n.from}</b><div style="font-size:12px;opacity:.6">${n.time}</div><div style="margin-top:5px">${n.text}</div><button onclick="this.parentElement.remove()" style="margin-top:8px;padding:5px 10px;border:none;background:red;color:#fff;border-radius:6px">Delete</button>`; document.getElementById('notesList').prepend(div); }
+document.getElementById('msgInput').addEventListener('input',()=>{ socket.emit('typing',{from:myName,room:currentRoom}); clearTimeout(window.typingTimeout); window.typingTimeout=setTimeout(()=>socket.emit('stop_typing',{from:myName,room:currentRoom}),1000); });
+document.getElementById('msgInput').addEventListener('keydown',e=>{if(e.key==='Enter') sendMsg()});
+renderList(); openChat(1);
+</script>
+</body>
+  </html>
